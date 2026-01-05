@@ -1,0 +1,471 @@
+{
+  "name": "Zoho CRM - Deal health Predictor",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "=https://www.zohoapis.com/crm/v2/Deals/search?criteria=(Stage:in:Qualification,Negotiation,Proposal,Demo,Value Proposition)",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "zohoOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1696,
+        -128
+      ],
+      "id": "704f9656-2cdb-4608-8eb3-bb2078964d71",
+      "name": "Fetch Active Deals From Zoho",
+      "alwaysOutputData": true,
+      "credentials": {
+        "zohoOAuth2Api": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2576,
+        96
+      ],
+      "id": "67b758e8-7694-4d90-a8b8-75d550dfd423",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "4G04srIPq4lnuiK6",
+          "name": "Google Gemini(PaLM) Api account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"health_score\": \"0-100\",\n  \"risk_level\": \"Low | Medium | High\",\n  \"top_reasons\": [\"...\",\"...\",\"...\"],\n  \"recommended_actions\": [\"...\",\"...\",\"...\"],\n  \"suggested_message\": \"Short 40-word personalized message\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2848,
+        96
+      ],
+      "id": "b882e979-9b36-4f37-a32f-1850029900b1",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1cc5e57a-3d20-40da-9342-d62a6bbc1b11",
+              "leftValue": "={{ $json.inactivity_days ||  0}}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2352,
+        -128
+      ],
+      "id": "40da79d9-bd89-4a9a-9275-803b2996dc77",
+      "name": "Filter stalled Deals"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1152,
+        -128
+      ],
+      "id": "da50d8e8-4ffa-4e1d-82b7-9e079dfe1be0",
+      "name": "Weekly Deal Health Scan Trigger"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        -128
+      ],
+      "id": "1fc91135-1836-4106-b1da-f9817a49d61c",
+      "name": "Split Deals Into Individual Items"
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst out = [];\n\nfor (const item of items) {\n  const deal = item.json;\n\n  // Inactivity\n  let inactivity = deal.Last_Activity_Time\n    ? Math.floor((now - new Date(deal.Last_Activity_Time)) / (1000*60*60*24))\n    : null;\n\n  // Stage age\n  let stageStart = deal.Stage_Span || deal.Stage_Start_Time || null;\n  let stage_days = stageStart\n    ? Math.floor((now - new Date(stageStart)) / (1000*60*60*24))\n    : null;\n\n  // Deal age\n  let deal_age = deal.Created_Time\n    ? Math.floor((now - new Date(deal.Created_Time)) / (1000*60*60*24))\n    : null;\n\n  out.push({\n    json: {\n      ...deal,\n      inactivity_days: inactivity,\n      stage_days,\n      deal_age\n    }\n  });\n}\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        -128
+      ],
+      "id": "5d48d758-5590-4b42-acb8-4d466f36a388",
+      "name": "Calculate Deal Metrics - Deal Inactivitu and Stage Age"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You score the health of CRM deals.\n \nInput:\n\n- Stage: {{$json.Stage}}\n\n- Inactivity days: {{$json.inactivity_days}}\n\n- Stage days: {{$json.stage_days}}\n\n- Deal age: {{$json.deal_age}}\n\n- Amount: {{$json.Amount}}\n\n- Last activity: {{$json.Last_Activity_Time}}\n\n- Expected close date: {{ $json.Closing_Date }}\n \nOutput JSON only:\n\n{\n\n  \"health_score\": 0-100,\n\n  \"risk_level\": \"Low | Medium | High\",\n\n  \"top_reasons\": [\"...\",\"...\",\"...\"],\n\n  \"recommended_actions\": [\"...\",\"...\",\"...\"],\n\n  \"suggested_message\": \"Short 40-word personalized message\"\n\n}\n\n ",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        2640,
+        -144
+      ],
+      "id": "c4a4367e-4a55-4e5a-9b33-d89c046253e3",
+      "name": "AI Deal Health Scoring"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "09ecc8e6-356c-4147-97e3-c27d77166c08",
+              "leftValue": "={{ $json.output.health_score }}",
+              "rightValue": 60,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3008,
+        -144
+      ],
+      "id": "745af4fe-40a0-446b-8eab-80326d38327c",
+      "name": "Is Deal At-Risk?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Owner.email }}",
+        "subject": "Deal At-Risk Alert",
+        "emailType": "text",
+        "message": "= *Deal At-Risk Alert*  \n\nDeal: {{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Deal_Name }}\nStage: {{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Stage }}\nScore: {{ $json.output.health_score }}\n\nReasons: {{ $json.output.top_reasons }}\n\nActions Recommended: {{ $json.output.recommended_actions }}\n\nSuggested Message: {{ $json.output.suggested_message }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3376,
+        -224
+      ],
+      "id": "753161e4-d0f3-4f9f-8d11-218ff20f90b3",
+      "name": "Send At-Risk Alert Email",
+      "webhookId": "99314fd1-b233-4dcd-916b-4cbbe824c558",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.zohoapis.com/crm/v2/Tasks",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "zohoOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"data\": [\n    {\n      \"Subject\": \"AI Alert : At-Risk Deal\",\n      \"Due_Date\": \"{{ $now.plus({ days: 3 }).toISODate() }}\",\n      \"Status\": \"Not Started\",\n      \"Priority\": \"High\",\n      \"$se_module\": \"Deals\",\n      \"What_Id\": \"{{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.id }}\",\n      \"Description\": \"Deal: {{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Deal_Name }} Stage: {{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Stage }} Score:{{ $('AI Deal Health Scoring').item.json.output.health_score }}  Recommendations: Last Activity: {{ $('Calculate Deal Metrics - Deal Inactivitu and Stage Age').item.json.Last_Activity_Time }}\"\n    }\n  ],\n  \"trigger\": [\n    \"workflow\"\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        3632,
+        -224
+      ],
+      "id": "ab6d2993-36f1-4afd-ba00-1fb53bcd018c",
+      "name": "Create At-Risk Task (Zoho CRM)",
+      "credentials": {
+        "zohoOAuth2Api": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Zoho CRM – Deal Health Predictor (Overview)\n**How it works** \nThis workflow runs weekly and checks all open deals in Zoho CRM to detect those showing stall risks. Deals are split and evaluated one-by-one. Each deal gets metrics like inactivity age and stage age. Only stalled deals continue to AI scoring (Gemini). For each stalled deal, an AI-generated health score and risk level (0–100) determines if the deal needs attention. If the score is below the risk threshold, the system alerts the responsible rep via email and automatically creates a high-priority CRM task linked to that deal.\n\n**Setup steps**\n1. Update the Zoho OAuth2 credentials in the fetch/task nodes.\n\n2. Confirm all stage names match Zoho exactly.\n\n3. Confirm inactivity/stage thresholds match business rules.\n\n4. Update the Gmail credential + sender address.\n\n5. Replace fallback email logic with deal owner email field from Zoho.\n\n6. Test with a single record before enabling scheduling.\n\n7. Enable workflow when reviewed and approved by the sales team.",
+        "height": 528,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        480,
+        -720
+      ],
+      "typeVersion": 1,
+      "id": "7d960baa-daae-4c69-856a-92e0b0450354",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Weekly Scan Trigger\nRuns every week to score active deals and flag those at risk.",
+        "height": 320,
+        "width": 256,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1088,
+        -272
+      ],
+      "typeVersion": 1,
+      "id": "b82aca67-f520-4e31-81a4-a5eab7313427",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Data Load & Stalling Filter\nGrabs open CRM deals → enriches with inactivity metrics → only stalled deals move forward.",
+        "height": 320,
+        "width": 1120,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1392,
+        -272
+      ],
+      "typeVersion": 1,
+      "id": "aee190cd-7593-4932-aca3-f7b05e4ec949",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## AI Risk Evaluation\nGemini assigns risk score + actionable recommendations.",
+        "height": 320,
+        "width": 336,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2576,
+        -272
+      ],
+      "typeVersion": 1,
+      "id": "28b36966-bbb3-4866-b604-3b8f9188996d",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Alerts & CRM Actions\nIf health score < threshold → notify rep + create high-priority CRM task.\n",
+        "height": 352,
+        "width": 896,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2944,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "17323a03-aef4-4344-b918-600120aee625",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1472,
+        -128
+      ],
+      "id": "f7bfdc37-5b3e-41c5-9733-de65683b86e3",
+      "name": "Edit Fields"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Fetch Active Deals From Zoho": {
+      "main": [
+        [
+          {
+            "node": "Split Deals Into Individual Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Deal Health Scoring",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Deal Health Scoring",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter stalled Deals": {
+      "main": [
+        [
+          {
+            "node": "AI Deal Health Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Deal Health Scan Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Deals Into Individual Items": {
+      "main": [
+        [
+          {
+            "node": "Calculate Deal Metrics - Deal Inactivitu and Stage Age",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Deal Metrics - Deal Inactivitu and Stage Age": {
+      "main": [
+        [
+          {
+            "node": "Filter stalled Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Deal Health Scoring": {
+      "main": [
+        [
+          {
+            "node": "Is Deal At-Risk?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Deal At-Risk?": {
+      "main": [
+        [
+          {
+            "node": "Send At-Risk Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send At-Risk Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Create At-Risk Task (Zoho CRM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Deals From Zoho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "369f5d29-d357-4128-a496-e320c9c9a015",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "14e4c77104722ab186539dfea5182e419aecc83d85963fe13f6de862c875ebfa"
+  },
+  "id": "Q7da5PYBhv0ge1Wp",
+  "tags": []
+}
