@@ -7,7 +7,7 @@ This n8n automation monitors open Zoho CRM Deals every week, identifies stalled 
 ---
 
 ### Quick Start — Implementation in 6 Steps
-1. Import workflow into your n8n instance  
+1. Import workflow into your [n8n account](https://n8n.partnerlinks.io/om1efg2qgvwi)  
 2. Connect Zoho OAuth2 credential in all Zoho nodes  
 3. Connect Gmail OAuth2 account for outbound alerts  
 4. Confirm stage names & inactivity thresholds match your CRM  
@@ -39,7 +39,7 @@ It ensures timely sales intervention without needing manual checks.
 ## Requirements
 | Requirement | Why |
 |------------|-----|
-| n8n instance (Self-hosted or Cloud) | Runs the workflow |
+| [n8n account](https://n8n.partnerlinks.io/om1efg2qgvwi) (Self-hosted or Cloud) | Runs the workflow |
 | Zoho CRM OAuth2 Credentials | Fetch deals + Create tasks |
 | Gmail (or SMTP) credentials | Send alert emails |
 | Google Gemini API access | AI scoring on deals |
